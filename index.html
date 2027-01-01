@@ -89,8 +89,19 @@ function h(tag,a,...kids){const e=document.createElement(tag);for(const k in a||
 const btn=(label,fn,a={})=>h('button',{type:'button',onclick:fn,...a},label);
 let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,2600)}
 function twoTap(label,fn){let armed=false;const b=btn(label,()=>{if(armed)return fn();armed=true;b.textContent='Tocca ancora per confermare';setTimeout(()=>{armed=false;b.textContent=label},3000)});return b}
-const go=(...v)=>{stack.push(v);render(true)};
-const back=()=>{stack.pop();if(!stack.length)stack=[['home']];render(true)};
+// ogni schermata ha una voce nella cronologia: così funziona il tasto "indietro" del telefono
+const go=(...v)=>{stack.push(v);history.pushState({d:stack.length},'');render(true)};
+const back=()=>{if(stack.length>1)history.back()};
+let orig='',leaving=false;
+const dirty=()=>S.draft&&JSON.stringify(S.draft)!==orig;
+function askExit(){if($('ask'))return;const box=h('div',{id:'ask',role:'dialog','aria-label':'Uscire senza salvare?',style:'position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:24px'},
+ h('div',{class:'card',style:'max-width:340px;width:100%'},h('p',{style:'margin-top:0'},h('b',{},'Uscire senza salvare?')),h('div',{class:'row'},btn('Resta',()=>box.remove()),btn('Esci senza salvare',()=>{box.remove();leaving=true;history.back()}))));
+ document.body.append(box)}
+window.addEventListener('popstate',e=>{const d=(e.state&&e.state.d)||1;if(d>=stack.length)return;
+ const editing=stack[stack.length-1][0]==='edit';
+ if(editing&&!leaving&&dirty()){history.forward();askExit();return}
+ if(editing){S.draft=null;persist()}leaving=false;const box=$('ask');if(box)box.remove();
+ while(stack.length>d)stack.pop();render(true)});
 const redraw=()=>{persist();render(false)};
 const rec=id=>S.recipes.find(r=>r.id===id);
 const title=r=>r.name+(r.draft?' (bozza)':'');
@@ -137,8 +148,8 @@ V.recipe=id=>{const r=rec(id);if(!r)return [bar('Indietro'),h('p',{},'Ricetta no
   h('div',{class:'row'},btn('Aggiungi a un menù',()=>go('tomenu',id)),btn('Condividi ricetta',()=>exportFile('ricetta-'+r.name,{provenza:1,recipes:[r],menus:[]})))]};
 
 const emptyRecipe=(cat,name='')=>({id:uid(),name,cat:cat||'Primi',time:30,tu:'min',diff:'facile',serv:4,servType:'persone',ing:[{q:'',u:'',n:''}],steps:[''],tags:[],moments:[],notes:'',simple:false,draft:false});
-function newRecipe(cat){S.draft=emptyRecipe(cat);persist();go('edit')}
-function editRecipe(r){S.draft={tu:'min',servType:'persone',...JSON.parse(JSON.stringify(r))};if(!S.draft.ing.length)S.draft.ing=[{q:'',u:'',n:''}];if(!S.draft.steps.length)S.draft.steps=[''];persist();go('edit')}
+function newRecipe(cat){S.draft=emptyRecipe(cat);orig=JSON.stringify(S.draft);persist();go('edit')}
+function editRecipe(r){S.draft={tu:'min',servType:'persone',...JSON.parse(JSON.stringify(r))};if(!S.draft.ing.length)S.draft.ing=[{q:'',u:'',n:''}];if(!S.draft.steps.length)S.draft.steps=[''];orig=JSON.stringify(S.draft);persist();go('edit')}
 function suggest(d){const t=d.ing.filter(i=>!i.h).map(i=>i.n.toLowerCase()).filter(Boolean),all=t.join(' | ');if(!t.length)return[];const out=[];
  if(/affumicat|speck|scamorza/.test(all))out.push('affumicato');
  if(/peperoncino|piccante|nduja|tabasco/.test(all))out.push('piccante');
@@ -278,7 +289,7 @@ const SKIN={cats:'ricette',list:'ricette',recipe:'ricette',edit:'ricette',menus:
 function render(reset){const [v,...args]=stack[stack.length-1];const y=scrollY;const app=$('app');app.className=SKIN[v]||'';app.style.background='var(--bg)';document.body.style.background=getComputedStyle(app).getPropertyValue('--bg');
  $('screen').replaceChildren(...V[v](...args).flat(3).filter(Boolean));scrollTo(0,reset?0:y);wake(v==='recipe')}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake(stack[stack.length-1][0]==='recipe')});
-const start=s=>{if(s&&s.stack){stack=s.stack;A=s.A||{}}try{render(true)}catch(e){stack=[['home']];render(true)}};
+const start=s=>{if(s&&s.stack){stack=s.stack;A=s.A||{}}else if(history.state&&history.state.d>1)history.go(1-history.state.d);try{render(true)}catch(e){stack=[['home']];render(true)}};
 window.claude?.hot?.snapshot(()=>({stack,A}));
 if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);
 window.claude?.use('downloads').then(d=>downloads=d);
